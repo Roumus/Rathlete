@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+venv/
+.venv/
+
+# Lokale Daten & Geheimnisse (liegen ohnehin in %LOCALAPPDATA%\AthleteAI)
+.env
+*.env
+*.db
+*.sqlite
+*.backup-*.db
+data/
+logs/
+coach_data/                       # read-only DB-Snapshot fuer Coaches (regeneriert sich)
+backend/google_credentials.json
+backend/google_token.json
+
+# Build-Artefakte (PyInstaller) – AthleteAI.spec bleibt versioniert, Output nicht
+build/
+dist/
+*.manifest
+
+# Weitergabe-Paket
+AthleteAI_share.zip
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Test-Artefakte
+.pytest_cache/

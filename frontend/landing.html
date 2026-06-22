@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Athlete.AI</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0a0d0b; --ink:#eaf2ec; --muted:rgba(210,230,216,.62); --muted2:rgba(210,230,216,.34);
+    --green:#34d27b; --green-bright:#5cf0a0; --green-deep:#0f6e42; --ice:#7cc4ff;
+    --sans:"Space Grotesk",system-ui,sans-serif; --mono:"JetBrains Mono",monospace;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-font-smoothing:antialiased}
+  html{scroll-behavior:smooth}
+  body{background:var(--bg);color:var(--ink);font-family:var(--sans);overflow-x:hidden;letter-spacing:-.01em}
+
+  /* fixe Hintergrund-Topografie (driftet langsam) */
+  .topo{position:fixed;inset:0;z-index:-2;opacity:.10;color:var(--green)}
+  .topo svg{width:140%;height:140%;position:absolute;top:-20%;left:-20%}
+  .glow{position:fixed;inset:0;z-index:-1;pointer-events:none;
+    background:radial-gradient(50% 40% at 50% 30%,rgba(52,210,123,.10),transparent 70%)}
+
+  /* Fortschritts-Schiene rechts */
+  .rail{position:fixed;top:0;right:0;width:3px;height:100vh;background:rgba(255,255,255,.06);z-index:30}
+  .rail__fill{width:100%;height:0;background:linear-gradient(var(--green-bright),var(--green-deep));box-shadow:0 0 12px rgba(52,210,123,.5)}
+  .dots{position:fixed;right:18px;top:50%;transform:translateY(-50%);z-index:30;display:flex;flex-direction:column;gap:14px}
+  .dots a{width:9px;height:9px;border-radius:50%;border:1px solid var(--muted2);background:transparent;transition:.3s}
+  .dots a.on{background:var(--green);border-color:var(--green);box-shadow:0 0 10px rgba(52,210,123,.6)}
+
+  section{min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:8vh 7vw;position:relative}
+  .kicker{font-family:var(--mono);font-size:.78rem;letter-spacing:.28em;text-transform:uppercase;color:var(--green);margin-bottom:18px}
+  .kicker::before{content:"";display:inline-block;width:28px;height:2px;background:var(--green);vertical-align:middle;margin-right:12px}
+  h1{font-size:clamp(2.6rem,9vw,7rem);font-weight:700;line-height:.95;letter-spacing:-.04em}
+  h2{font-size:clamp(1.8rem,5vw,3.6rem);font-weight:700;line-height:1.02;letter-spacing:-.03em;max-width:16ch}
+  .lede{font-size:clamp(1rem,2vw,1.35rem);color:var(--muted);max-width:48ch;margin-top:22px;line-height:1.6}
+  .stat{font-family:var(--mono);font-weight:700;color:var(--green-bright)}
+
+  /* Reveal-Animation beim Scrollen */
+  .reveal{opacity:0;transform:translateY(40px);transition:opacity .9s cubic-bezier(.2,.7,.2,1),transform .9s cubic-bezier(.2,.7,.2,1)}
+  .reveal.in{opacity:1;transform:none}
+  .reveal.d1{transition-delay:.08s}.reveal.d2{transition-delay:.16s}.reveal.d3{transition-delay:.24s}
+  @media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}.topo svg{animation:none}}
+
+  /* Hero */
+  .hero{justify-content:center;align-items:flex-start}
+  .hero .logo{width:54px;height:54px;border-radius:14px;background:linear-gradient(135deg,var(--green-bright),var(--green-deep));display:grid;place-items:center;font-size:1.6rem;margin-bottom:28px;box-shadow:0 0 30px rgba(52,210,123,.45)}
+  .scrollhint{position:absolute;bottom:5vh;left:7vw;font-family:var(--mono);font-size:.72rem;letter-spacing:.2em;color:var(--muted);text-transform:uppercase;display:flex;align-items:center;gap:10px}
+  .scrollhint .arrow{width:1px;height:34px;background:linear-gradient(var(--green),transparent);position:relative;overflow:hidden}
+  .scrollhint .arrow::after{content:"";position:absolute;top:-34px;left:0;width:1px;height:34px;background:var(--green-bright);animation:drop 1.8s infinite}
+  @keyframes drop{to{top:34px}}
+
+  /* Pace-Linie (EKG) als Trenner */
+  .pace{height:60px;width:100%;color:var(--green);opacity:.5;margin:10px 0}
+  .pace path{stroke-dasharray:1400;stroke-dashoffset:1400}
+  .pace.in path{animation:draw 2.4s ease forwards}
+  @keyframes draw{to{stroke-dashoffset:0}}
+
+  /* große Live-Kennzahl */
+  .bignum{font-family:var(--mono);font-weight:700;font-size:clamp(3.5rem,14vw,11rem);line-height:.9;letter-spacing:-.04em;
+    background:linear-gradient(180deg,var(--ink),var(--green));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .biglabel{font-family:var(--mono);font-size:.8rem;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin-top:6px}
+
+  .phases{display:flex;gap:14px;flex-wrap:wrap;margin-top:30px}
+  .phase{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:16px 18px;min-width:150px;background:rgba(20,26,22,.5);backdrop-filter:blur(8px)}
+  .phase .n{font-family:var(--mono);color:var(--green);font-size:.75rem;letter-spacing:.15em}
+  .phase .t{font-weight:500;margin-top:6px}
+  .phase .s{color:var(--muted);font-size:.82rem;margin-top:4px}
+
+  .cta{display:inline-flex;align-items:center;gap:12px;margin-top:34px;background:linear-gradient(135deg,var(--green-bright),var(--green-deep));
+    color:#05130c;font-weight:700;font-size:1.05rem;padding:16px 30px;border-radius:980px;text-decoration:none;
+    box-shadow:0 0 30px rgba(52,210,123,.4);transition:.2s;font-family:var(--sans)}
+  .cta:hover{filter:brightness(1.08);transform:translateY(-2px)}
+  .foot{font-family:var(--mono);font-size:.7rem;color:var(--muted2);letter-spacing:.1em;margin-top:40px}
+
+  /* Daten-Frische / Sync oben links */
+  .syncbar{position:fixed;top:16px;left:16px;z-index:40;display:flex;align-items:center;gap:9px;
+    font-family:var(--mono);font-size:.72rem;color:var(--muted);background:rgba(20,26,22,.62);
+    border:1px solid rgba(255,255,255,.1);border-radius:980px;padding:7px 14px;backdrop-filter:blur(8px)}
+  .syncbar b{color:var(--green-bright)}
+  .syncbar a{color:var(--green-bright)}
+  .syncbtn{cursor:pointer;color:var(--ink);background:none;border:none;font-family:inherit;font-size:.72rem;text-decoration:underline;padding:0}
+  .ddot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);flex:none}
+  .ddot.stale{background:#e6b800;box-shadow:0 0 8px #e6b800}
+  .ddot.spin{animation:pulse 1s infinite}
+  @keyframes pulse{50%{opacity:.3}}
+
+  /* dynamische Schwächen-/Next-Karten */
+  .wcard .n{color:#e6b800}
+  .scard{border-color:rgba(52,210,123,.32)!important}
+  .scard .n{color:var(--green-bright)}
+  .achstrip{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+  .achstrip span{font-family:var(--mono);font-size:.74rem;color:var(--ink);background:rgba(52,210,123,.12);border:1px solid rgba(52,210,123,.32);border-radius:980px;padding:7px 14px}
+  .nextcard{border:1px solid rgba(52,210,123,.3);border-radius:18px;padding:24px 26px;background:rgba(20,26,22,.55);backdrop-filter:blur(10px);max-width:30ch}
+  .nextcard .nt{font-family:var(--mono);font-size:.72rem;letter-spacing:.18em;text-transform:uppercase;color:var(--green)}
+  .nextcard h3{font-size:1.6rem;font-weight:700;letter-spacing:-.02em;margin:8px 0 6px}
+  .nextcard .nd{color:var(--muted);font-size:.9rem;line-height:1.5}
+  .nextcard .meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;font-family:var(--mono);font-size:.72rem;color:var(--muted)}
+  .nextcard .meta span{border:1px solid rgba(255,255,255,.12);border-radius:980px;padding:4px 11px}
+</style>
+</head>
+<body>
+
+<div class="topo" aria-hidden="true">
+  <svg viewBox="0 0 800 800" fill="none" preserveAspectRatio="xMidYMid slice">
+    <g stroke="currentColor" stroke-width="1">
+      <path d="M-50,120 Q200,40 400,140 T850,120"/><path d="M-50,200 Q200,120 400,220 T850,200"/>
+      <path d="M-50,300 Q220,210 410,320 T850,300"/><path d="M-50,400 Q200,320 400,420 T850,400"/>
+      <path d="M-50,500 Q230,410 410,520 T850,500"/><path d="M-50,600 Q200,520 400,620 T850,600"/>
+      <path d="M-50,700 Q220,610 410,720 T850,700"/>
+    </g>
+  </svg>
+</div>
+<div class="glow" aria-hidden="true"></div>
+<div class="rail"><div class="rail__fill" id="railFill"></div></div>
+<nav class="dots" id="dots" aria-hidden="true"></nav>
+<div class="syncbar" id="syncBar"><span class="ddot" id="syncDot"></span><span id="syncTxt">Daten…</span></div>
+
+<!-- HERO -->
+<section class="hero" id="s0">
+  <div class="logo reveal in">🏃</div>
+  <div class="kicker reveal in">Hyrox · Marathon · Hybrid</div>
+  <h1 class="reveal in d1">DEINE<br>SAISON,<br>ENTSCHLÜSSELT.</h1>
+  <p class="lede reveal in d2">Strava &amp; Garmin rein, Klarheit raus. Form, Schwächen, Prognosen &mdash; eine Reise durch deine Daten bis zum Wettkampftag.</p>
+  <div class="scrollhint"><span class="arrow"></span> Scrollen, um zu starten</div>
+</section>
+
+<!-- 1 BASIS -->
+<section id="s1">
+  <div class="kicker reveal">Kapitel 01 — Basis</div>
+  <h2 class="reveal d1">Jede Saison beginnt mit dem Fundament.</h2>
+  <p class="lede reveal d2">Aerobe Grundlage, Kraftausdauer, Wiederholbarkeit. Das System verfolgt deine Fitness (<span class="stat">CTL</span>) Tag für Tag &mdash; ruhig und ehrlich.</p>
+  <svg class="pace reveal" viewBox="0 0 1200 60" fill="none"><path d="M0,30 H980 l12,-22 8,40 10,-50 9,58 8,-26 H1200" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+</section>
+
+<!-- 2 FORM (live) -->
+<section id="s2">
+  <div class="kicker reveal">Kapitel 02 — Form</div>
+  <div class="reveal d1"><div class="bignum" id="ctlNum">—</div><div class="biglabel">aktuelle Fitness (CTL)</div></div>
+  <p class="lede reveal d2">Belastung und Ermüdung im Gleichgewicht: Das System zeigt, wann du frisch genug für Qualität bist &mdash; und wann Erholung ruft.</p>
+  <div class="achstrip reveal d3" id="achWrap"></div>
+</section>
+
+<!-- 3 SCHWÄCHE -->
+<section id="s3">
+  <div class="kicker reveal">Kapitel 03 — Die Schwachstelle</div>
+  <h2 class="reveal d1" id="weakHead">Wo deine Rennen entschieden werden.</h2>
+  <p class="lede reveal d2">Die Diagnose findet deine Limiter aus HF-Erholung, Pace-Zerfall und deinem Gefühl &mdash; und plant gezielt dagegen. Das hier sind deine <b>aktuellen</b> Schwerpunkte:</p>
+  <div class="phases reveal d2" id="weakWrap">
+    <div class="phase"><div class="n">LIMITER</div><div class="t">Muskelausdauer</div><div class="s">Beine unter Last</div></div>
+    <div class="phase"><div class="n">LIMITER</div><div class="t">Laktat-Clearance</div><div class="s">Puls beruhigt langsam</div></div>
+    <div class="phase"><div class="n">LIMITER</div><div class="t">Vorermüdung</div><div class="s">Burpee-Einbruch</div></div>
+  </div>
+  <div class="reveal d2" id="strengthBlock" style="margin-top:40px;display:none">
+    <div class="kicker" style="margin-bottom:14px">Und das läuft gut</div>
+    <div class="phases" id="strengthWrap"></div>
+  </div>
+</section>
+
+<!-- 4 GIPFEL (live countdown) -->
+<section id="s4">
+  <div class="kicker reveal">Kapitel 04 — Der Gipfel</div>
+  <div class="reveal d1"><div class="bignum" id="daysNum">—</div><div class="biglabel" id="daysLabel">Tage bis zum A-Wettkampf</div></div>
+  <p class="lede reveal d2" id="predLine">Renn-Prognose lädt …</p>
+</section>
+
+<!-- 5 NÄCHSTE EINHEIT (live) -->
+<section id="s5b">
+  <div class="kicker reveal">Kapitel 05 — Als Nächstes</div>
+  <div class="reveal d1" id="nextWrap">
+    <h2>Deine nächste Einheit.</h2>
+    <p class="lede" style="margin-top:18px" id="nextEmpty">Plane im Dashboard, und hier erscheint dein nächstes Training.</p>
+  </div>
+</section>
+
+<!-- CTA -->
+<section id="s5">
+  <div class="kicker reveal">Bereit?</div>
+  <h2 class="reveal d1">Die Daten sind da.<br>Zeit zu trainieren.</h2>
+  <a class="cta reveal d2" href="/app">Dashboard betreten →</a>
+  <div class="foot reveal d3">ATHLETE.AI · läuft lokal auf deinem Rechner</div>
+</section>
+
+<script>
+// Scroll-Fortschritt + Dots
+const secs=[...document.querySelectorAll("section")];
+const dots=document.getElementById("dots");
+secs.forEach((s,i)=>{ const a=document.createElement("a"); a.href="#"+s.id; dots.appendChild(a); });
+const dotEls=[...dots.children];
+const rail=document.getElementById("railFill");
+function onScroll(){
+  const max=document.body.scrollHeight-innerHeight;
+  rail.style.height=(max>0?(scrollY/max*100):0)+"%";
+}
+addEventListener("scroll",onScroll,{passive:true}); onScroll();
+
+// Reveal beim Eintreten
+const io=new IntersectionObserver((es)=>{es.forEach(e=>{ if(e.isIntersecting) e.target.classList.add("in"); });},{threshold:.18});
+document.querySelectorAll(".reveal,.pace").forEach(el=>io.observe(el));
+
+// aktiven Abschnitt-Dot setzen
+const io2=new IntersectionObserver((es)=>{es.forEach(e=>{ if(e.isIntersecting){ const i=secs.indexOf(e.target); dotEls.forEach((d,j)=>d.classList.toggle("on",j===i)); }});},{threshold:.5});
+secs.forEach(s=>io2.observe(s));
+
+// sanfte Parallax der Topografie
+addEventListener("scroll",()=>{ const t=document.querySelector(".topo svg"); if(t) t.style.transform="translateY("+(scrollY*0.06)+"px)"; },{passive:true});
+
+// Count-up Helfer
+function countTo(el,target,suffix=""){ if(target==null){el.textContent="—";return;} let v=0; const step=Math.max(1,Math.round(target/40));
+  const t=setInterval(()=>{ v+=step; if(v>=target){v=target;clearInterval(t);} el.textContent=v+suffix; },24); }
+
+// ── Live-Daten von /api/landing ──
+function whenVisible(el,fn){ const o=new IntersectionObserver(e=>{if(e[0].isIntersecting){fn();o.disconnect();}},{threshold:.5}); o.observe(el.closest("section")||el); }
+function fmtAge(a){ return a==null?"keine Daten":(a<=0?"aktuell (heute)":(a===1?"1 Tag alt":a+" Tage alt")); }
+function fmtFresh(min){ if(min==null) return null; if(min<2) return "aktuell"; if(min<60) return `vor ${min} Min`; if(min<1440) return `vor ${Math.round(min/60)} h`; return `vor ${Math.round(min/1440)} Tagen`; }
+function fmtDateDE(s){ try{ return new Date(s).toLocaleDateString("de-DE",{weekday:"long",day:"2-digit",month:"long"});}catch(e){return s;} }
+
+function renderWeak(weak){
+  if(!weak||!weak.length) return;
+  document.getElementById("weakWrap").innerHTML = weak.map(w=>
+    `<div class="phase wcard"><div class="n">LIMITER</div><div class="t">${w.label}</div><div class="s">${w.count}× zuletzt genannt</div></div>`).join("");
+}
+function renderStrengths(arr){
+  const blk=document.getElementById("strengthBlock");
+  if(!arr||!arr.length){ blk.style.display="none"; return; }
+  document.getElementById("strengthWrap").innerHTML = arr.map(s=>{
+    const parts=String(s).split(" – ");
+    return `<div class="phase scard"><div class="n">STÄRKE</div><div class="t">${parts[0]}</div>${parts[1]?`<div class="s">${parts[1]}</div>`:""}</div>`;
+  }).join("");
+  blk.style.display="block";
+}
+function renderAch(arr){
+  const w=document.getElementById("achWrap");
+  if(!arr||!arr.length){ w.innerHTML=""; return; }
+  w.innerHTML = arr.map(a=>`<span>🏅 ${a}</span>`).join("");
+}
+function renderNext(nw){
+  const wrap=document.getElementById("nextWrap"); if(!nw){ return; }
+  const meta=[nw.sport_type,nw.intensity,nw.duration_min?nw.duration_min+" min":null,nw.location].filter(Boolean);
+  wrap.innerHTML=`<div class="nextcard"><div class="nt">${fmtDateDE(nw.date)}</div>
+    <h3>${nw.title||"Training"}</h3>
+    <div class="nd">${nw.description||""}</div>
+    <div class="meta">${meta.map(m=>`<span>${m}</span>`).join("")}</div></div>
+    <a class="cta" style="margin-top:26px" href="/app">Im Dashboard öffnen →</a>`;
+}
+function renderPred(p){
+  const line=document.getElementById("predLine");
+  if(p){ const s=Math.round(p.sec),h=Math.floor(s/3600),mm=Math.floor(s%3600/60);
+    line.innerHTML=`Aktuelle Marathon-Prognose: <span class="stat">${h}:${String(mm).padStart(2,'0')}</span> &mdash; ${p.actual?'aus deiner Bestzeit':'hochgerechnet'}.`; }
+  else line.textContent="Erfasse einen Wettkampf/Test, und hier erscheint deine Renn-Prognose.";
+}
+
+async function loadLanding(){
+  let d; try{ d=await (await fetch("/api/landing")).json(); }catch(e){ return null; }
+  // CTL (Count-up beim Sichtbarwerden)
+  const ctlEl=document.getElementById("ctlNum");
+  whenVisible(ctlEl,()=>countTo(ctlEl, d.ctl!=null?d.ctl:null));
+  renderWeak(d.weaknesses);
+  renderStrengths(d.strengths);
+  renderAch(d.achievements);
+  renderNext(d.next_workout);
+  renderPred(d.marathon_pred);
+  // Frische-Anzeige: basiert auf letztem Import (nicht auf Datum der neuesten Aktivität)
+  const dot=document.getElementById("syncDot"), txt=document.getElementById("syncTxt");
+  const fresh = fmtFresh(d.last_import_min_ago);
+  const stale = d.last_import_min_ago==null || d.last_import_min_ago>720;  // >12 h
+  dot.className="ddot"+(stale?" stale":"");
+  const actInfo = d.data_age_days!=null && d.data_age_days>=1 ? ` · neueste Aktivität ${fmtAge(d.data_age_days)}` : "";
+  txt.innerHTML = `Import: <b>${fresh||"noch nie"}</b>${actInfo} · <button class="syncbtn" onclick="doSync(${d.startup_sync_days||3})">aktualisieren</button>`;
+  return d;
+}
+
+async function doSync(days){
+  if(!days) return;
+  const dot=document.getElementById("syncDot"), txt=document.getElementById("syncTxt");
+  dot.className="ddot spin"; txt.innerHTML=`Aktualisiere letzte <b>${days}</b> Tage …`;
+  try{
+    const r=await (await fetch("/api/trigger-import",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({days})})).json();
+    if(r.garmin_login_required){ txt.innerHTML=`Strava aktualisiert · Garmin-Login im <a href="/app">Dashboard</a>`; dot.className="ddot stale"; }
+  }catch(e){ txt.textContent="Aktualisierung fehlgeschlagen"; }
+  await loadLanding();
+}
+
+// Tage-Countdown bis A-Wettkampf (separat, aus Zielen)
+(async()=>{
+  try{
+    const gs=await (await fetch("/api/goals")).json();
+    const a=gs.filter(x=>x.priority==="A"&&x.days_left!=null&&x.days_left>=0).sort((x,y)=>x.days_left-y.days_left)[0];
+    if(a){ const el=document.getElementById("daysNum"); document.getElementById("daysLabel").textContent="Tage bis "+a.title;
+      whenVisible(el,()=>countTo(el,a.days_left)); }
+  }catch(e){}
+})();
+
+// Start: Daten laden, bei veralteten Daten automatisch einmal synchronisieren
+(async()=>{
+  const d=await loadLanding();
+  // Auto-Sync nur wenn der letzte Import alt ist (>12 h) oder nie lief – nicht bei frischem Pull
+  if(d && d.startup_sync_days>0 && (d.last_import_min_ago==null || d.last_import_min_ago>720)){
+    doSync(d.startup_sync_days);
+  }
+})();
+</script>
+</body>
+</html>

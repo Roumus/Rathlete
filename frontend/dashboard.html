@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Athlete.AI</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+
+<div class="topo" aria-hidden="true">
+  <svg viewBox="0 0 800 800" fill="none" preserveAspectRatio="xMidYMid slice">
+    <g stroke="currentColor" stroke-width="1">
+      <path d="M-50,120 Q200,40 400,140 T850,120"/><path d="M-50,200 Q200,120 400,220 T850,200"/>
+      <path d="M-50,300 Q220,210 410,320 T850,300"/><path d="M-50,400 Q200,320 400,420 T850,400"/>
+      <path d="M-50,500 Q230,410 410,520 T850,500"/><path d="M-50,600 Q200,520 400,620 T850,600"/>
+      <path d="M-50,700 Q220,610 410,720 T850,700"/>
+    </g>
+  </svg>
+</div>
+
+<header>
+  <div class="hbar">
+    <span class="hstatus" id="updated">Lade…</span>
+    <div class="hspace"></div>
+    <div class="hctrls">
+      <select class="mini" id="locSelect" title="Standardort für Vorschläge"></select>
+      <select class="mini" id="impDays" title="Zeitraum für Import">
+        <option value="1">1 Tag</option><option value="3">3 Tage</option>
+        <option value="7" selected>7 Tage</option><option value="14">14 Tage</option>
+        <option value="30">30 Tage</option><option value="60">60 Tage</option><option value="90">90 Tage</option>
+      </select>
+      <button class="iconbtn" onclick="runImport(parseInt(document.getElementById('impDays').value),'all')" title="Strava + Garmin importieren">⬇ Import</button>
+      <button class="iconbtn" onclick="reloadAll()" title="Daten neu laden">↻ Neu laden</button>
+    </div>
+  </div>
+</header>
+
+<div id="boot">
+  <div class="blogo">🏃</div>
+  <div class="btitle" id="bootTitle">Athlete.AI lädt…</div>
+  <div id="bootPips"></div>
+  <div id="bootBarWrap"><div id="bootBar"></div></div>
+  <div><span id="bootStatus">Starte…</span> · <span id="bootPct">0%</span></div>
+  <button id="bootBgBtn" class="btn btn-ghost" style="display:none;margin-top:6px;font-size:.8rem" onclick="bootBackground()">Im Hintergrund weiterlaufen lassen</button>
+</div>
+
+<div class="wrap">
+  <div class="err" id="err">API nicht erreichbar. Läuft <code>python api_server.py</code>?</div>
+
+  <nav class="rail">
+    <div class="rbrand"><span class="logo">🏃</span><span>Athlete.AI</span></div>
+    <a data-tab="dashboard" class="on" onclick="showTab('dashboard')"><span class="ic"></span><span>Übersicht</span></a>
+    <a data-tab="calendar" onclick="showTab('calendar')"><span class="ic"></span><span>Kalender</span></a>
+    <a data-tab="strength" onclick="showTab('strength')"><span class="ic"></span><span>Kraft</span></a>
+    <a data-tab="performance" onclick="showTab('performance')"><span class="ic"></span><span>Leistung</span></a>
+    <a data-tab="insights" onclick="showTab('insights')"><span class="ic"></span><span>Erkenntnisse</span></a>
+    <a data-tab="equipment" onclick="showTab('equipment')"><span class="ic"></span><span>Equipment</span></a>
+    <a data-tab="settings" onclick="showTab('settings')"><span class="ic"></span><span>Einstellungen</span></a>
+    <a data-tab="knowledge" onclick="showTab('knowledge')"><span class="ic"></span><span>Wissen</span></a>
+    <div class="rspace"></div>
+    <div class="rfoot">lokal</div>
+  </nav>
+
+  <!-- ÜBERSICHT -->
+  <div class="tabpane active" id="tab-dashboard">
+    <h1 class="page">Übersicht</h1>
+    <div class="pagesub" id="todayLine">Dein heutiger Stand</div>
+    <div class="grid">
+      <div class="card wide" id="arcCard">
+        <h2>Saison-Bogen <span style="text-transform:none;letter-spacing:0;color:var(--muted2);font-weight:400">— Fitness-Aufbau bis zum Wettkampf</span></h2>
+        <div id="seasonArc" style="min-height:150px"></div>
+      </div>
+      <div class="card wide">
+        <h2>Ziele &amp; Prioritäten <button class="infoi" onclick="openInfo('goals')" title="Erklärung">ⓘ</button>
+          <button class="iconbtn" style="margin-left:auto;font-size:.74rem" onclick="editGoal(null)">+ Ziel</button></h2>
+        <div id="goalsPanel"></div>
+      </div>
+      <div class="card span2"><h2>Readiness heute <button class="infoi" onclick="openInfo('readiness')" title="Erklärung">ⓘ</button></h2><div id="readiness"></div></div>
+      <div class="card"><h2>Form <button class="infoi" onclick="openInfo('tsb,ctl,atl')" title="Erklärung">ⓘ</button></h2><div class="kpis" id="formKpis"></div></div>
+      <div class="card"><h2>Letzte Nacht <button class="infoi" onclick="openInfo('hrv,sleep,body_battery,resting_hr')" title="Erklärung">ⓘ</button></h2><div class="kpis" id="wellnessKpis"></div></div>
+      <div class="card wide">
+        <h2>Morgen-Check <span id="mcState" style="text-transform:none;letter-spacing:0;font-weight:400;color:var(--muted2)"></span></h2>
+        <div id="mcForm"></div>
+      </div>
+
+      <div class="card wide">
+        <h2>Wochenreport <button class="infoi" onclick="openInfo('weekly')" title="Erklärung">ⓘ</button>
+          <span class="seg" style="margin-left:auto">
+            <button id="wr0" class="on" onclick="loadWeekly(0)">Diese Woche</button>
+            <button id="wr1" onclick="loadWeekly(1)">Letzte</button>
+          </span>
+        </h2>
+        <div id="weeklyReport"></div>
+      </div>
+
+      <div class="card wide">
+        <h2>Trainingsplan <span class="phase-pill" id="phasePill"></span>
+          <a class="lk" href="/api/plan.ics" style="margin-left:auto;font-size:.76rem">📅 .ics exportieren</a></h2>
+        <div id="planList"></div>
+      </div>
+
+      <div class="card wide">
+        <h2>Fitness-Verlauf <button class="infoi" onclick="openInfo('fitness,ctl,atl,tsb')" title="Erklärung">ⓘ</button>
+          <span class="seg" style="margin-left:auto" id="rangeSeg">
+            <button onclick="setRange(30)">30T</button>
+            <button class="on" onclick="setRange(90)">90T</button>
+            <button onclick="setRange(180)">180T</button>
+          </span>
+        </h2>
+        <canvas id="fitnessChart"></canvas>
+      </div>
+      <div class="card wide">
+        <h2>Belastung nach Disziplin <span style="text-transform:none;letter-spacing:0;color:var(--muted2);font-weight:400">— Interferenz: Lauf vs. Kraft/Hyrox</span>
+          <span id="interfDist" style="margin-left:auto;font-size:.8rem;color:var(--muted)"></span></h2>
+        <canvas id="interfChart"></canvas>
+      </div>
+      <div class="card"><h2>HRV &amp; Ruhepuls (30T)</h2><canvas id="hrvChart"></canvas></div>
+      <div class="card"><h2>Schlaf &amp; Body Battery (30T)</h2><canvas id="sleepChart"></canvas></div>
+      <div class="card wide">
+        <h2>Letzte Aktivitäten <span style="text-transform:none;letter-spacing:0;color:var(--muted2);font-weight:400">— Lauf anklicken für Analyse</span></h2>
+        <table id="actTable"></table>
+        <div id="analysisPanel"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- KALENDER -->
+  <div class="tabpane" id="tab-calendar">
+    <h1 class="page">Kalender</h1>
+    <div class="pagesub">Tag anklicken zum Planen, Verschieben oder Blockieren</div>
+    <div class="card">
+      <div class="cal-head">
+        <button class="iconbtn" onclick="calMove(-1)">‹</button>
+        <h2 id="calTitle" style="margin:0;font-size:1.05rem;text-transform:none;letter-spacing:-.02em;color:var(--text)"></h2>
+        <button class="iconbtn" onclick="calMove(1)">›</button>
+        <button class="iconbtn" onclick="calToday()">Heute</button>
+        <span id="calAcwr" class="cal-acwr" title="Acute:Chronic Workload Ratio – Lastspitze. Grün 0,8–1,3 optimal, Rot >1,5 Risiko."></span>
+        <label style="margin-left:auto;display:flex;align-items:center;gap:6px;font-size:.78rem;color:var(--muted);cursor:pointer">
+          <input type="checkbox" id="calShowDone" checked style="width:auto" onchange="renderCalendar()"> Plan-Status</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.78rem;color:var(--muted);cursor:pointer">
+          <input type="checkbox" id="calShowIst" checked style="width:auto" onchange="renderCalendar()"> Ist (importiert)</label>
+        <button class="btn btn-ghost" onclick="matchNow()" title="Erledigte Einheiten aus Aktivitäten erkennen">🔗 Abgleichen</button>
+        <button class="btn btn-ghost" onclick="realignDialog()" title="Kommende Einheiten an die tatsächliche Last anpassen">♻ Ausrichten</button>
+        <button class="btn btn-primary" onclick="generateWeekDialog()" title="Ausgewogene Woche aus Phase, Last, Verfügbarkeit & Schwächen erzeugen">🧠 Woche generieren</button>
+      </div>
+      <div class="cal-grid" id="calDow"></div>
+      <div class="cal-grid" id="calGrid" style="margin-top:7px"></div>
+    </div>
+  </div>
+
+  <!-- EQUIPMENT -->
+  <div class="tabpane" id="tab-equipment">
+    <h1 class="page">Equipment</h1>
+    <div class="pagesub">Wird bei Tagesvorschlägen berücksichtigt – fehlt Equipment am Ort, warnt die Engine.</div>
+    <div class="card">
+      <h2>Orte &amp; Ausrüstung <button class="btn btn-primary" style="margin-left:auto" onclick="addLocation()">+ Ort</button></h2>
+      <div id="locList"></div>
+    </div>
+  </div>
+
+  <!-- KRAFT -->
+  <div class="tabpane" id="tab-strength">
+    <h1 class="page">Kraft</h1>
+    <div class="pagesub">Sätze auf Übungsebene mit e1RM-Schätzung und Progression. Schwere Kraft (≥80% 1RM) verbessert auch deine Laufökonomie.</div>
+    <div class="card">
+      <h2>Satz erfassen</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+        <div><label style="font-size:.72rem;color:var(--muted)">Übung</label><br><input id="kr_ex" list="kr_exlist" placeholder="z.B. Kniebeuge" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:9px"><datalist id="kr_exlist"></datalist></div>
+        <div><label style="font-size:.72rem;color:var(--muted)">Gewicht (kg)</label><br><input id="kr_w" type="number" step="0.5" style="width:90px;background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:9px"></div>
+        <div><label style="font-size:.72rem;color:var(--muted)">Wdh</label><br><input id="kr_r" type="number" style="width:70px;background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:9px"></div>
+        <div><label style="font-size:.72rem;color:var(--muted)">RPE</label><br><input id="kr_rpe" type="number" step="0.5" min="1" max="10" style="width:70px;background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:9px"></div>
+        <button class="btn btn-primary" onclick="addSet()">+ Satz</button>
+        <span id="kr_msg" style="font-size:.8rem;color:var(--muted)"></span>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px"><h2>Bestwerte (e1RM) <span id="kr_prog" style="margin-left:auto;font-size:.72rem;color:var(--muted)"></span></h2><div id="kr_summary"></div></div>
+    <div class="card" style="margin-top:16px"><h2>Letzte Sätze</h2><div id="kr_recent"></div></div>
+  </div>
+
+  <!-- LEISTUNG -->
+  <div class="tabpane" id="tab-performance">
+    <h1 class="page">Leistung</h1>
+    <div class="pagesub">VO2max, Wettkampfzeiten &amp; Bestwerte. Rennen werden beim Import automatisch erkannt; alles manuell ergänzbar, löschbar und wiederherstellbar.</div>
+    <div class="card">
+      <h2>Renn-Prognose <span style="text-transform:none;letter-spacing:0;color:var(--muted2);font-weight:400">— aus deinen Bestzeiten (Riegel)</span>
+        <button class="btn btn-ghost" style="margin-left:auto" onclick="scanBestEfforts()" title="Schnellste 5k/10k/HM-Abschnitte aus allen Läufen extrahieren">⏱ Best-Efforts scannen</button></h2>
+      <div id="beMsg" style="font-size:.8rem;color:var(--muted);margin-bottom:6px"></div>
+      <div id="predictBox"></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Aerobe Effizienz <span id="efTrend" style="margin-left:auto;font-size:.8rem"></span></h2>
+      <div style="font-size:.8rem;color:var(--muted);margin-bottom:8px">Pace bei gleichem Puls über Zeit (EF = Geschwindigkeit ÷ HF). Steigt = aerobe Fitness verbessert sich.</div>
+      <canvas id="efChart"></canvas>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Leistungstests <button class="btn btn-primary" style="margin-left:auto" onclick="addTest()">+ Test</button></h2>
+      <div style="font-size:.8rem;color:var(--muted);margin-bottom:8px">Aktualisiert automatisch Zonen/FTP/LTHR. 5k-TT, FTP-20min, Feld-LTHR, Cooper.</div>
+      <div id="testList"></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Hyrox <button class="btn btn-primary" style="margin-left:auto" onclick="addHyrox()">+ Wettkampf/Simulation</button></h2>
+      <div id="hyroxBox"></div>
+    </div>
+    <div class="card">
+      <h2>Bestwerte <button class="btn btn-primary" style="margin-left:auto" onclick="addPerf()">+ Wert</button></h2>
+      <div id="perfCards" class="kpis" style="gap:20px"></div>
+    </div>
+    <div class="card" style="margin-top:16px"><h2>VO2max-Verlauf</h2><canvas id="vo2Chart"></canvas></div>
+    <div class="card" style="margin-top:16px">
+      <h2>Einträge verwalten</h2>
+      <div style="font-size:.8rem;color:var(--muted);margin-bottom:8px">Falsch erfasst? Eintrag löschen (bleibt wiederherstellbar) – der vorherige Wert wird automatisch wieder aktuell.</div>
+      <div id="perfList"></div>
+    </div>
+  </div>
+
+  <!-- ERKENNTNISSE -->
+  <div class="tabpane" id="tab-insights">
+    <h1 class="page">Erkenntnisse</h1>
+    <div class="pagesub">Schwierigkeiten aus Training &amp; Wettkampf festhalten — die Engine schlägt Limiter-Hypothesen vor, die Tiefenanalyse machen wir im Chat.</div>
+    <div class="card">
+      <h2>Beobachtungen <button class="btn btn-primary" style="margin-left:auto" onclick="editInsight(null)">+ Erkenntnis</button></h2>
+      <div id="insightList"></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Verletzungen &amp; Niggles <button class="btn btn-primary" style="margin-left:auto" onclick="editInjury(null)">+ Eintrag</button></h2>
+      <div style="font-size:.8rem;color:var(--muted);margin-bottom:8px">Wehwehchen früh festhalten – fließt in den Coach-Context ein, damit Belastung angepasst werden kann.</div>
+      <div id="injuryList"></div>
+    </div>
+  </div>
+
+  <!-- EINSTELLUNGEN -->
+  <div class="tabpane" id="tab-settings">
+    <h1 class="page">Einstellungen</h1>
+    <div class="pagesub">Diese Werte steuern alle Berechnungen (Trainingslast, Zonen, Decoupling).</div>
+    <div class="card">
+      <h2>Athleten-Werte</h2>
+      <div class="set-grid" id="settingsGrid"></div>
+      <div class="btnrow"><button class="btn btn-primary" onclick="saveSettings()">Speichern</button>
+        <span id="setMsg" style="align-self:center;font-size:.8rem;color:var(--muted)"></span></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>HF-Zonen</h2>
+      <div style="font-size:.82rem;color:var(--muted);margin-bottom:10px">Bestimmt, wie die fünf Herzfrequenz-Zonen (für Zeit-in-Zone, Decoupling, Easy-Kontrolle) berechnet werden.</div>
+      <div id="hrZoneBox"></div>
+      <div class="btnrow"><button class="btn btn-primary" onclick="saveHrZones()">Speichern</button>
+        <span id="hrZoneMsg" style="align-self:center;font-size:.8rem;color:var(--muted)"></span></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Trainingsplanung &amp; Anpassung</h2>
+      <div style="font-size:.82rem;color:var(--muted);margin-bottom:10px">Steuert, wie Vorschläge erzeugt und wie stark sie an Readiness/Form angepasst werden.</div>
+      <div class="set-grid" id="prefsGrid"></div>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:.85rem;cursor:pointer">
+        <input type="checkbox" id="autoPlanChk" style="width:auto" onchange="saveAutoPlan()">
+        🪄 Auto-Regelkreis: kommende Woche beim Start automatisch planen (nicht-destruktiv – manuelle &amp; 🔒-Einheiten bleiben)</label>
+      <div class="btnrow"><button class="btn btn-primary" onclick="savePrefs()">Speichern</button>
+        <span id="prefMsg" style="align-self:center;font-size:.8rem;color:var(--muted)"></span></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Ziele verwalten <button class="btn btn-primary" style="margin-left:auto" onclick="editGoal(null)">+ Ziel</button></h2>
+      <div id="goalsManage"></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Zugangsdaten (.env)</h2>
+      <div style="font-size:.82rem;color:var(--muted);margin-bottom:10px">Strava/Garmin/Telegram-Zugänge. Gespeichert lokal unter <span id="envPath" style="font-family:var(--font-mono);font-size:.74rem"></span></div>
+      <div class="set-grid" id="envGrid"></div>
+      <div class="btnrow">
+        <button class="btn btn-primary" onclick="saveEnv()">Speichern</button>
+        <button class="btn btn-ghost" onclick="importEnvDialog()">Bestehende .env einfügen</button>
+        <span id="envMsg" style="align-self:center;font-size:.8rem;color:var(--muted)"></span>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Datenbank &amp; Speicherort</h2>
+      <div style="font-size:.82rem;color:var(--muted);margin-bottom:10px" id="dbInfo">…</div>
+      <div class="btnrow">
+        <a class="btn btn-ghost" id="dbExportBtn" href="/api/db/export">⬇ Datenbank exportieren</a>
+        <button class="btn btn-ghost" onclick="document.getElementById('dbFile').click()">⬆ Datenbank importieren</button>
+        <input type="file" id="dbFile" accept=".db,.sqlite" style="display:none" onchange="importDb(this)">
+        <span id="dbMsg" style="align-self:center;font-size:.8rem;color:var(--muted)"></span>
+      </div>
+      <p style="font-size:.76rem;color:var(--muted2);margin-top:8px">Import sichert die aktuelle DB automatisch. Für Server/Raspberry Pi: Umgebungsvariable <code>ATHLETE_DATA_DIR</code> auf einen gemeinsamen Pfad setzen.</p>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Verbindungen</h2>
+      <p style="font-size:.85rem;color:var(--muted);margin-bottom:12px">Einmalig verbinden – danach merkt sich die App den Zugang.</p>
+      <div id="connStatus" style="font-size:.82rem;margin-bottom:10px"></div>
+      <div class="btnrow" style="margin-bottom:10px">
+        <button class="btn btn-primary" onclick="garminLoginDialog()">⌚ Garmin verbinden</button>
+        <button class="btn btn-ghost" onclick="stravaConnectDialog()">🟧 Strava verbinden</button>
+      </div>
+      <p style="font-size:.76rem;color:var(--muted2)">Garmin: Login + MFA direkt im Fenster. Strava: einmalig Client-ID/Secret eintragen, dann „Autorisieren" – kein Token-Gebastel mehr.</p>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Daten-Import</h2>
+      <p style="font-size:.85rem;color:var(--muted);margin-bottom:12px">Holt neue Aktivitäten &amp; Wellness von Strava und Garmin.</p>
+      <div class="btnrow">
+        <button class="btn btn-primary" onclick="runImport(parseInt(document.getElementById('impDays2').value)||7,'all')">⬇ Import (Strava + Garmin)</button>
+        <select class="mini" id="impDays2" title="Zeitraum"><option value="7">7 Tage</option><option value="30">30 Tage</option><option value="90">90 Tage</option></select>
+        <button class="btn btn-ghost" onclick="runImport(7,'garmin')">Nur Garmin · 7T</button>
+        <button class="btn btn-ghost" onclick="runImport(7,'strava')">Nur Strava · 7T</button>
+      </div>
+      <div class="btnrow"><span id="importMsg" style="align-self:center;font-size:.8rem;color:var(--muted)"></span></div>
+      <p style="font-size:.76rem;color:var(--muted2);margin-top:8px">Läuft im Hintergrund; du kannst weiterarbeiten. Import sichert die DB automatisch.</p>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Google Kalender Sync</h2>
+      <p style="font-size:.85rem;color:var(--muted);margin-bottom:12px">Schreibt den Trainingsplan in den Google-Kalender „Athlete.AI Training". Auf dem iPhone im Apple Kalender sichtbar, sobald das Google-Konto dort hinterlegt ist.</p>
+      <div class="btnrow">
+        <button class="btn btn-primary" onclick="syncGoogle()">Jetzt synchronisieren</button>
+        <span id="gcalMsg" style="align-self:center;font-size:.8rem;color:var(--muted)"></span>
+      </div>
+      <p style="font-size:.76rem;color:var(--muted2);margin-top:8px">Einmalige Einrichtung nötig (Google-OAuth) – Schritte stehen in <code>calendar_sync.py</code>.</p>
+    </div>
+  </div>
+
+  <!-- WISSEN -->
+  <div class="tabpane" id="tab-knowledge">
+    <h1 class="page">Wissensbasis</h1>
+    <div class="pagesub">Jede Berechnung ist einer Quelle zugeordnet.
+      <span class="kb-grade grade-A">A</span>Meta/Review
+      <span class="kb-grade grade-B">B</span>Studie
+      <span class="kb-grade grade-C">C</span>Experten-Konsens
+      <span class="kb-grade grade-D">D</span>Praxis</div>
+    <div class="card"><h2>Prinzipien der Engine</h2><div id="kbPrinciples"></div></div>
+    <div class="card" style="margin-top:16px"><h2>Quellen</h2><div id="kbReferences"></div></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modalBg" onclick="if(event.target===this)closeModal()">
+  <div class="modal" id="modalContent"></div>
+</div>
+<div class="drawer-scrim" id="drawerScrim" onclick="closeDrawer()"></div>
+<aside class="drawer" id="drawer" aria-hidden="true"><div id="drawerBody"></div></aside>
+<div class="toast" id="toast"></div>
+
+<!-- App-Module in Ladereihenfolge (Konkatenation == frühere app.js) -->
+<script src="/assets/core.js"></script>
+<script src="/assets/data.js"></script>
+<script src="/assets/feedback.js"></script>
+<script src="/assets/dashboard.js"></script>
+<script src="/assets/settings.js"></script>
+<script src="/assets/calendar.js"></script>
+<script src="/assets/main.js"></script>
+</body>
+</html>

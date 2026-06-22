@@ -1,0 +1,20 @@
+# athlete-ai requirements
+# pip install -r requirements.txt
+
+# --- Kern (benötigt) ---
+garminconnect>=0.2.0   # Garmin Connect (inoffiziell) – Import + Login/MFA
+curl_cffi>=0.5.0       # von garminconnect benötigt
+requests>=2.31.0       # HTTP Requests (Strava API)
+flask>=3.0.0           # Lokaler API Server
+flask-cors>=4.0.0      # CORS für die Browser-App
+python-dotenv>=1.0.0   # .env Datei laden
+
+# --- Optional ---
+fit-tool>=0.9.13           # nur für .fit-Workout-Export (Intervalle auf die Garmin-Uhr)
+pywebview>=4.0             # nur für app.py (App-Fenster statt Browser-Tab)
+google-api-python-client   # nur für Google-Kalender-Sync
+google-auth-httplib2       # nur für Google-Kalender-Sync
+google-auth-oauthlib       # nur für Google-Kalender-Sync
+
+# --- Entwicklung/Tests ---
+pytest>=8.0                # Test-Suite (tests/)
