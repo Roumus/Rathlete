@@ -5,6 +5,36 @@ async function loadSettings(){
     `<div class="set-field"><label>${l}</label><input id="set_${k}" type="number" step="any" value="${s[k]??""}"></div>`).join("");
   loadHrZones();
   loadConnStatus();
+  loadUpdateCard();
+}
+
+// ── Updates (GitHub) ──
+async function loadUpdateCard(){
+  const box=document.getElementById("updBox"); if(!box) return;
+  const btn=document.getElementById("updBtn"); const msg=document.getElementById("updMsg");
+  let v={}; try{ v=await get("/api/version"); }catch(e){ box.textContent="Version unbekannt (offline?)"; return; }
+  box.innerHTML=`Installiert: <b>${v.local||"?"}</b>`+(v.remote?` · GitHub: <b>${v.remote}</b>`:"");
+  if(v.update_available){
+    box.innerHTML+=` <span style="color:var(--green-bright)">— Update verfügbar</span>`;
+    if(btn) btn.style.display = v.can_self_update?"inline-flex":"none";
+    if(msg) msg.textContent = v.can_self_update?"" : "Update per update.bat (Git) bzw. neues ZIP/.exe vom Absender.";
+  } else {
+    if(btn) btn.style.display="none";
+    box.innerHTML+=` <span style="color:var(--muted2)">— aktuell</span>`;
+  }
+}
+async function checkUpdatesNow(){
+  const m=document.getElementById("updMsg"); if(m) m.textContent="⏳ Prüfe…";
+  await loadUpdateCard();
+  if(m && m.textContent==="⏳ Prüfe…") m.textContent="";
+}
+async function runUpdate(){
+  const m=document.getElementById("updMsg"), b=document.getElementById("updBtn");
+  if(m) m.textContent="⏳ Aktualisiere… (kann etwas dauern)"; if(b) b.disabled=true;
+  let r={}; try{ r=await postJSON("/api/update/run","POST",{}); }catch(e){ if(m)m.textContent="⚠ Update fehlgeschlagen"; if(b)b.disabled=false; return; }
+  if(b) b.disabled=false;
+  if(m) m.innerHTML=(r.ok?"✓ ":"⚠ ")+(r.msg||"")+(r.output?` <a class="lk" style="cursor:pointer" onclick='showImportLog(${JSON.stringify(r.output)})'>Details</a>`:"");
+  if(r.ok){ toast("Update installiert – App neu starten"); loadUpdateCard(); }
 }
 
 // ── HF-Zonen: Methodik & Vorschau ──

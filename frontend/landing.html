@@ -148,9 +148,7 @@
   <h2 class="reveal d1" id="weakHead">Wo deine Rennen entschieden werden.</h2>
   <p class="lede reveal d2">Die Diagnose findet deine Limiter aus HF-Erholung, Pace-Zerfall und deinem Gefühl &mdash; und plant gezielt dagegen. Das hier sind deine <b>aktuellen</b> Schwerpunkte:</p>
   <div class="phases reveal d2" id="weakWrap">
-    <div class="phase"><div class="n">LIMITER</div><div class="t">Muskelausdauer</div><div class="s">Beine unter Last</div></div>
-    <div class="phase"><div class="n">LIMITER</div><div class="t">Laktat-Clearance</div><div class="s">Puls beruhigt langsam</div></div>
-    <div class="phase"><div class="n">LIMITER</div><div class="t">Vorermüdung</div><div class="s">Burpee-Einbruch</div></div>
+    <div class="phase" style="opacity:.7"><div class="n">LIMITER</div><div class="t">Noch keine erkannt</div><div class="s">Daten importieren &amp; Einheiten bewerten</div></div>
   </div>
   <div class="reveal d2" id="strengthBlock" style="margin-top:40px;display:none">
     <div class="kicker" style="margin-bottom:14px">Und das läuft gut</div>
@@ -217,8 +215,12 @@ function fmtFresh(min){ if(min==null) return null; if(min<2) return "aktuell"; i
 function fmtDateDE(s){ try{ return new Date(s).toLocaleDateString("de-DE",{weekday:"long",day:"2-digit",month:"long"});}catch(e){return s;} }
 
 function renderWeak(weak){
-  if(!weak||!weak.length) return;
-  document.getElementById("weakWrap").innerHTML = weak.map(w=>
+  const el=document.getElementById("weakWrap");
+  if(!weak||!weak.length){
+    el.innerHTML=`<div class="phase" style="opacity:.7"><div class="n">LIMITER</div><div class="t">Noch keine erkannt</div><div class="s">Daten importieren &amp; Einheiten bewerten</div></div>`;
+    return;
+  }
+  el.innerHTML = weak.map(w=>
     `<div class="phase wcard"><div class="n">LIMITER</div><div class="t">${w.label}</div><div class="s">${w.count}× zuletzt genannt</div></div>`).join("");
 }
 function renderStrengths(arr){

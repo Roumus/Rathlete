@@ -276,6 +276,15 @@
       </div>
     </div>
     <div class="card" style="margin-top:16px">
+      <h2>Updates</h2>
+      <div id="updBox" style="font-size:.85rem;color:var(--muted)">Version wird geladen…</div>
+      <div class="btnrow" style="margin-top:8px">
+        <button class="btn btn-ghost" onclick="checkUpdatesNow()">Nach Updates suchen</button>
+        <button class="btn btn-primary" id="updBtn" style="display:none" onclick="runUpdate()">⬆ Jetzt aktualisieren</button>
+      </div>
+      <div id="updMsg" style="font-size:.8rem;color:var(--muted);margin-top:6px"></div>
+    </div>
+    <div class="card" style="margin-top:16px">
       <h2>Datenbank &amp; Speicherort</h2>
       <div style="font-size:.82rem;color:var(--muted);margin-bottom:10px" id="dbInfo">…</div>
       <div class="btnrow">

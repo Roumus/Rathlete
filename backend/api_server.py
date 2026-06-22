@@ -1187,6 +1187,10 @@ display:flex;min-height:100vh;align-items:center;justify-content:center;text-ali
 <script>setTimeout(()=>location.href="/app",2500)</script></div></body>""")
 
 
+# Kanonische Update-Quelle (kann per Setting `update_check_url` überschrieben werden)
+DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/Roumus/Rathlete/main/VERSION"
+
+
 def _read_version():
     try:
         return (_resource_base() / "VERSION").read_text(encoding="utf-8").strip()
@@ -1196,20 +1200,56 @@ def _read_version():
 
 @app.route("/api/version")
 def version_info():
-    """Lokale Version + (falls konfiguriert) Abgleich gegen eine entfernte VERSION-URL.
-    Setting `update_check_url` = Raw-URL der VERSION-Datei im Repo (leer = aus)."""
+    """Lokale Version + Abgleich gegen die entfernte VERSION-Datei auf GitHub.
+    Quelle = Setting `update_check_url` oder DEFAULT_UPDATE_URL."""
     local = _read_version()
-    url = get_setting("update_check_url")
+    url = get_setting("update_check_url") or DEFAULT_UPDATE_URL
     remote, update = None, False
-    if url:
-        try:
-            import urllib.request
-            with urllib.request.urlopen(url, timeout=4) as r:
-                remote = r.read().decode("utf-8").strip()
-            update = bool(remote and remote != local)
-        except Exception:
-            pass
-    return jsonify({"local": local, "remote": remote, "update_available": update})
+    try:
+        import urllib.request
+        with urllib.request.urlopen(url, timeout=4) as r:
+            remote = r.read().decode("utf-8").strip()
+        update = bool(remote and remote != local)
+    except Exception:
+        pass
+    frozen = bool(getattr(sys, "frozen", False))
+    import shutil as _sh
+    return jsonify({"local": local, "remote": remote, "update_available": update,
+                    "can_self_update": (not frozen) and bool(_sh.which("git"))
+                                       and (_resource_base() / ".git").exists()})
+
+
+@app.route("/api/update/run", methods=["POST"])
+def update_run():
+    """Aktualisiert die Installation per `git pull` + `pip install` (nur Quell-/Git-Setup).
+    In der .exe nicht möglich → klare Meldung."""
+    import subprocess
+    root = _resource_base()
+    if getattr(sys, "frozen", False):
+        return jsonify({"ok": False, "output": "",
+                        "msg": "Im .exe-Modus nicht möglich – bitte die neue AthleteAI.exe laden."})
+    if not (root / ".git").exists():
+        return jsonify({"ok": False, "output": "",
+                        "msg": "Kein git-Repo – Update nur über neue Datei/ZIP. (Mit GitHub: einmal `git clone`.)"})
+    try:
+        git = subprocess.run(["git", "-C", str(root), "pull", "--rebase"],
+                             capture_output=True, text=True, timeout=120)
+        out = (git.stdout or "") + (git.stderr or "")
+        ok = git.returncode == 0
+        if ok:
+            try:
+                pip = subprocess.run([sys.executable, "-m", "pip", "install", "-r",
+                                      str(root / "requirements.txt")],
+                                     capture_output=True, text=True, timeout=600)
+                out += "\n\n[pip]\n" + ((pip.stdout or "")[-1200:] + (pip.stderr or "")[-600:])
+            except Exception as e:
+                out += f"\n[pip übersprungen: {e}]"
+        return jsonify({"ok": ok, "output": out[-4000:],
+                        "msg": "Aktualisiert – bitte App neu starten." if ok else "git pull fehlgeschlagen."})
+    except FileNotFoundError:
+        return jsonify({"ok": False, "output": "", "msg": "Git ist nicht installiert."})
+    except Exception as e:
+        return jsonify({"ok": False, "output": "", "msg": f"Update-Fehler: {e}"})
 
 
 @app.route("/api/strava/config", methods=["GET", "POST"])
