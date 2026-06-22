@@ -11,6 +11,7 @@ venv/
 *.db
 *.sqlite
 *.backup-*.db
+*.md
 data/
 logs/
 coach_data/                       # read-only DB-Snapshot fuer Coaches (regeneriert sich)
