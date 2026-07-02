@@ -318,6 +318,64 @@ def fetch_garmin_metrics(client: Garmin, target_date: date) -> dict:
     return out
 
 
+def fetch_garmin_streams(activity_id) -> dict:
+    """Sample-Level-Streams (HF/Pace/Höhe/GPS) einer Garmin-Aktivität, normalisiert auf
+    dasselbe Format wie die Strava-Streams ({time, heartrate, velocity_smooth, altitude,
+    distance, latlng}). `activity_id` = numerische Garmin-ID (ohne 'garmin_'-Präfix).
+    Sehr defensiv – fehlende Metriken → leere Listen."""
+    client = get_client()
+    det = None
+    for args in ((activity_id, 2000, 4000), (activity_id, 2000), (activity_id,)):
+        try:
+            det = client.get_activity_details(*args)
+            break
+        except TypeError:
+            continue
+    if not isinstance(det, dict):
+        return {}
+    descs = det.get("metricDescriptors") or []
+    rows = det.get("activityDetailMetrics") or []
+    idx = {}
+    for d in descs:
+        k, i = d.get("key"), d.get("metricsIndex")
+        if k is not None and i is not None:
+            idx[k] = i
+
+    def col(key):
+        i = idx.get(key)
+        if i is None:
+            return []
+        out = []
+        for r in rows:
+            m = r.get("metrics") or []
+            out.append(m[i] if i < len(m) else None)
+        return out
+
+    ts = col("directTimestamp")           # ms seit Epoch
+    t0 = next((x for x in ts if x is not None), None)
+    time_s = ([round((x - t0) / 1000) if (x is not None and t0 is not None) else None for x in ts]
+              if t0 is not None else [])
+    hr = col("directHeartRate")
+    # Falls kein Timestamp geliefert wird: Zeitachse aus Sample-Index (1 s/Sample) synthetisieren,
+    # damit der HF-Verlauf trotzdem gezeichnet werden kann.
+    if not any(x is not None for x in time_s):
+        n = max(len(hr), len(col("directSpeed")), len(col("directElevation")))
+        time_s = list(range(n))
+    lat, lon = col("directLatitude"), col("directLongitude")
+    latlng = []
+    if lat and lon:
+        latlng = [[la, lo] for la, lo in zip(lat, lon) if la is not None and lo is not None]
+    return {
+        "time":            time_s,
+        "distance":        col("sumDistance"),        # m
+        "heartrate":       [int(x) if x is not None else None for x in hr],
+        "velocity_smooth": col("directSpeed"),         # m/s
+        "altitude":        col("directElevation"),     # m
+        "temp":            col("directAirTemperature"),
+        "latlng":          latlng,
+    }
+
+
 # ── Haupt-Import ─────────────────────────────────────────────────────────────
 
 def import_garmin(days: int = 30) -> dict:

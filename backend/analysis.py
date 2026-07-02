@@ -174,13 +174,30 @@ def analyze_activity(activity_id: str, force: bool = False) -> dict:
 
     result = {"activity_id": activity_id, "load": activity_load(act)}
     try:
-        token = _token()
-        sid = resolve_strava_id(act, token)
-        if sid:
-            result.update(analyze_streams(fetch_streams(sid, token)))
-            result["strava_id"] = sid
+        streams = None
+        aid = str(act.get("id") or activity_id)
+        src = (act.get("source") or "").lower()
+        # 1) Garmin-Streams bevorzugen (dort liegen die meisten Einheiten)
+        if src == "garmin" or aid.startswith("garmin_"):
+            try:
+                from garmin_import import fetch_garmin_streams
+                gs = fetch_garmin_streams(aid.split("garmin_", 1)[-1])
+                if gs and gs.get("heartrate") and any(x is not None for x in gs["heartrate"]):
+                    streams = gs
+                    result["source_streams"] = "garmin"
+            except Exception:
+                streams = None
+        # 2) Fallback: Strava
+        if streams is None:
+            token = _token()
+            sid = resolve_strava_id(act, token)
+            if sid:
+                streams = fetch_streams(sid, token)
+                result["strava_id"] = sid
+        if streams:
+            result.update(analyze_streams(streams))
         else:
-            result["note"] = "Keine Strava-Streams gefunden (z.B. reine Garmin-Aktivität)"
+            result["note"] = "Keine Streams gefunden (weder Garmin noch Strava)"
     except Exception as e:
         result["error"] = f"Stream-Abruf fehlgeschlagen: {e}"
 

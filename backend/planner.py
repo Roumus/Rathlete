@@ -45,6 +45,8 @@ PLANNER_DEFAULTS = {
     "paces_from_tests": True,        # Paces aus Prognose/Tests statt fix
     "default_easy_min": 50,          # Basis-Easy-Dauer (Aufbauwoche 1)
     "long_run_min":     85,          # Basis-Long-Run-Dauer (Aufbauwoche 1)
+    "taper_days":       14,          # Tage vor A-Wettkampf: Volumen zurückfahren (Taper)
+    "post_race_days":   5,           # Tage nach A-Wettkampf: Erholung, keine harten Reize
 }
 
 
@@ -144,10 +146,50 @@ def equipment_check(description: str, location_name: str) -> dict:
     return {"feasible": not missing, "missing": missing, "location": location_name}
 
 
+# ── Renntag-Kopplung: Kontext aus den Zielen ────────────────────────────────────
+
+def race_context(ref_date=None) -> dict:
+    """Leitet aus den aktiven Zielen den Renn-Bezug ab (Rückwärts-Periodisierung):
+    nächster (A-)Wettkampf + Tage bis dahin, sowie ein kürzlich absolvierter Wettkampf
+    (für die Erholung danach). Grundlage für automatischen Taper/Recovery."""
+    ref = ref_date or date.today()
+    if isinstance(ref, str):
+        ref = datetime.strptime(ref, "%Y-%m-%d").date()
+    races = []
+    for g in (get_goals("active") or []):
+        td = g.get("target_date")
+        if not td:
+            continue
+        try:
+            d = datetime.strptime(td, "%Y-%m-%d").date()
+        except Exception:
+            continue
+        races.append({"title": g.get("title"), "date": d, "days": (d - ref).days,
+                      "priority": (g.get("priority") or "A").upper(),
+                      "sport": (g.get("sport_type") or "")})
+    future = sorted([r for r in races if r["days"] >= 0], key=lambda r: r["days"])
+    a_future = [r for r in future if r["priority"] == "A"] or future
+    nxt = a_future[0] if a_future else None
+    recent = sorted([r for r in races if -14 <= r["days"] < 0], key=lambda r: r["days"], reverse=True)
+    return {"next": nxt, "last": (recent[0] if recent else None), "future": future}
+
+
+def _phase_from_days(days_left) -> str:
+    """Fallback-Phase aus 'Tage bis Wettkampf' (Rückwärts-Periodisierung)."""
+    if days_left is None:
+        return "base"
+    wks = days_left / 7.0
+    if wks <= 2:   return "taper"
+    if wks <= 6:   return "peak"
+    if wks <= 12:  return "build"
+    return "base"
+
+
 # ── Phase → Qualitätstyp ──────────────────────────────────────────────────────
 
 def _phase_kind(phase: dict) -> str:
-    """Grobklasse der Phase aus Name/Fokus: base | build | peak | taper."""
+    """Grobklasse der Phase aus Name/Fokus: base | build | peak | taper.
+    Fällt auf die Renntag-Ableitung zurück, wenn keine benannte Phase greift."""
     txt = ((phase or {}).get("name", "") + " " + (phase or {}).get("focus", "")).lower()
     if any(k in txt for k in ("taper", "tapering")):
         return "taper"
@@ -155,6 +197,11 @@ def _phase_kind(phase: dict) -> str:
         return "peak"
     if any(k in txt for k in ("aufbau", "build", "spezif")):
         return "build"
+    if txt.strip() in ("", "base"):
+        # keine aussagekräftige Phase → aus Tagen bis zum nächsten A-Ziel ableiten
+        nxt = race_context().get("next")
+        if nxt:
+            return _phase_from_days(nxt["days"])
     return "base"
 
 
@@ -794,6 +841,20 @@ def generate_week(start_date: str, days: int = 7) -> dict:
     elif inj_sev >= 3:
         max_hard = min(max_hard, 1)        # Niggle → höchstens eine harte Einheit
 
+    # Renntag-Kopplung: Taper vor A-Wettkampf / Erholung danach (Rückwärts-Periodisierung)
+    rc = race_context(d0)
+    _nxt, _last = rc.get("next"), rc.get("last")
+    taper_days = int(p.get("taper_days", 14)); post_days = int(p.get("post_race_days", 5))
+    race_mode, race_date = None, None
+    if _nxt and 0 <= _nxt["days"] <= taper_days:
+        race_mode = "taper"; race_date = _nxt["date"]
+        # Volumen progressiv zurückfahren (näher am Rennen → weniger), Intensität schlank halten
+        factor = min(factor, max(0.45, min(1.0, _nxt["days"] / max(1, taper_days))))
+        max_hard = min(max_hard, 1)
+    elif _last and (-_last["days"]) <= post_days:
+        race_mode = "recovery"; race_date = _last["date"]
+        factor = min(factor, 0.6); max_hard = 0
+
     # skalierte Dauern (Volumen-Rampe) für diese Woche
     pp = dict(p)
     pp["default_easy_min"] = max(30, min(90, round(int(p.get("default_easy_min", 50)) * factor)))
@@ -818,6 +879,8 @@ def generate_week(start_date: str, days: int = 7) -> dict:
     proposals, placed_hard, fi = [], [], 0
     for off in range(days):
         dt = d0 + timedelta(days=off); ds = dt.isoformat(); wd = dt.weekday()
+        if race_date and ds == race_date.isoformat():
+            continue   # Wettkampftag selbst nicht überplanen
         st = occupied(ds)
         if st:
             continue   # belegt/blockiert/Ruhe → freilassen
@@ -828,6 +891,10 @@ def generate_week(start_date: str, days: int = 7) -> dict:
         if wd == long_day and not gym_only:
             if inj_sev >= 4:
                 sug = _session_for_focus("easy", paces, pp); reason = "Long ausgesetzt (Verletzung)"
+            elif race_mode == "taper":
+                sug = _session_for_focus("easy", paces, pp); reason = "verkürzter lockerer Lauf statt Long"
+            elif race_mode == "recovery":
+                sug = _session_for_focus("easy", paces, pp); reason = "lockerer Lauf (Erholung)"
             else:
                 sug = _session_for_focus("long", paces, pp); reason = "Long-Run-Tag"
         elif wd in quality_days and len(placed_hard) < max_hard and not _adjacent(ds, placed_hard):
@@ -846,6 +913,15 @@ def generate_week(start_date: str, days: int = 7) -> dict:
             sug = _session_for_focus("strength" if gym_only else "easy", paces, pp)
             reason = "Grundlage" if not gym_only else "Studio-Grundlage"
 
+        # Erholung nach Wettkampf: nichts Moderates+ zulassen
+        if race_mode == "recovery" and INTENSITY_ORDER.get(sug.get("intensity"), 0) >= 2:
+            sug = _session_for_focus("easy", paces, pp); reason = "lockerer Lauf (Erholung)"
+        # Renn-Bezug in der Begründung sichtbar machen
+        if race_mode == "taper" and _nxt:
+            reason = f"Taper ({_nxt['days']} T bis {_nxt['title']}) · " + reason
+        elif race_mode == "recovery" and _last:
+            reason = f"Erholung nach {_last['title']} · " + reason
+
         if dc.get("location"):
             sug["location"] = dc["location"]
         if dc.get("minutes") and sug.get("duration_min"):
@@ -863,7 +939,9 @@ def generate_week(start_date: str, days: int = 7) -> dict:
             "week_idx": prog["week_idx"], "factor": factor, "ramp_pct": prog["ramp_pct"],
             "cycle_pos": prog["cycle_pos"], "cycle_len": prog["cycle_len"],
             "chronic_weekly": prog["chronic_weekly"], "easy_min": pp["default_easy_min"],
-            "long_min": pp["long_run_min"]}
+            "long_min": pp["long_run_min"], "race_mode": race_mode,
+            "race": ({"title": _nxt["title"], "days": _nxt["days"]} if _nxt else
+                     ({"title": _last["title"], "days": _last["days"]} if _last else None))}
 
 
 def auto_plan(force: bool = False) -> dict:
@@ -886,21 +964,24 @@ def auto_plan(force: bool = False) -> dict:
             delete_planned(rid)
         except Exception:
             pass
-    added = 0
+    added = 0; created_ids = []
     for it in gen.get("proposals", []):
         s = dict(it.get("suggestion") or {})
         if not s:
             continue
         s["date"] = it["date"]; s["auto"] = 1
+        if it.get("reason"):
+            s["plan_reason"] = it["reason"]
         try:
-            add_planned(s); added += 1
+            pid = add_planned(s); created_ids.append(pid); added += 1
         except Exception:
             pass
 
     ra = realign_from(today.isoformat())
     set_setting("last_auto_plan_week", wk)
     set_setting("auto_plan_pending",
-                {"generated": added, "realign": len(ra.get("proposals", [])),
+                {"generated": added, "created_ids": created_ids,
+                 "realign": len(ra.get("proposals", [])),
                  "deload": bool(gen.get("deload")), "ts": today.isoformat()})
     return {"ran": True, "week": wk, "generated": added,
             "realign": len(ra.get("proposals", [])), "deload": bool(gen.get("deload")),

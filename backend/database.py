@@ -323,6 +323,7 @@ def init_db():
         "ALTER TABLE planned_workouts ADD COLUMN event_type TEXT DEFAULT 'training'",  # training/blocked/note
         "ALTER TABLE planned_workouts ADD COLUMN steps_json TEXT",  # strukturierte Schritte (Intervalle/Runden)
         "ALTER TABLE planned_workouts ADD COLUMN actuals_json TEXT",  # Soll-Ist je Intervall
+        "ALTER TABLE planned_workouts ADD COLUMN plan_reason TEXT",  # „Warum diese Einheit?" (Planer-Begründung)
     ]:
         try:
             cur.execute(ddl)
@@ -783,11 +784,11 @@ def add_planned(w: dict) -> int:
     cur = conn.execute("""
         INSERT INTO planned_workouts
             (date, sport_type, title, description, duration_min, intensity,
-             focus, goal_codes, location, locked, event_type, steps_json, auto, status)
+             focus, goal_codes, location, locked, event_type, steps_json, plan_reason, auto, status)
         VALUES (:date,:sport_type,:title,:description,:duration_min,:intensity,
-                :focus,:goal_codes,:location,:locked,:event_type,:steps_json,:auto,'planned')
+                :focus,:goal_codes,:location,:locked,:event_type,:steps_json,:plan_reason,:auto,'planned')
     """, {**{k: None for k in ("sport_type","description","duration_min","intensity",
-              "focus","goal_codes","location","steps_json")},
+              "focus","goal_codes","location","steps_json","plan_reason")},
           "locked": 0, "event_type": "training", "auto": 0, **w})
     conn.commit(); pid = cur.lastrowid; conn.close()
     return pid
@@ -795,7 +796,7 @@ def add_planned(w: dict) -> int:
 
 def update_planned(pid: int, fields: dict):
     allowed = {"date","sport_type","title","description","duration_min","intensity",
-               "focus","goal_codes","location","locked","event_type","steps_json","actuals_json","status","matched_activity_id","auto"}
+               "focus","goal_codes","location","locked","event_type","steps_json","actuals_json","status","matched_activity_id","auto","plan_reason"}
     f = {k: v for k, v in fields.items() if k in allowed}
     if not f:
         return

@@ -382,15 +382,36 @@ def activity_streams(activity_id):
     if not act:
         return jsonify({"error": "Aktivität nicht gefunden"})
     try:
-        token = _token()
-        sid = resolve_strava_id(dict(act), token)
-        if not sid:
-            return jsonify({"error": "Keine Strava-Streams"})
-        s = fetch_streams(sid, token)
+        act = dict(act)
+        aid = str(act.get("id") or activity_id)
+        src = (act.get("source") or "").lower()
+        s = None
+        # 1) HF-Verlauf bevorzugt aus GARMIN (dort liegen die meisten Einheiten)
+        if src == "garmin" or aid.startswith("garmin_"):
+            try:
+                from garmin_import import fetch_garmin_streams
+                gid = aid.split("garmin_", 1)[-1]
+                gs = fetch_garmin_streams(gid)
+                if gs and gs.get("heartrate") and any(x is not None for x in gs["heartrate"]):
+                    s = gs
+            except Exception:
+                s = None
+        # 2) Fallback: STRAVA-Streams
+        if s is None:
+            token = _token()
+            sid = resolve_strava_id(act, token)
+            if not sid:
+                return jsonify({"error": "Kein HF-Verlauf verfügbar (weder Garmin- noch Strava-Streams)."})
+            s = fetch_streams(sid, token)
         t = s.get("time", []); d = s.get("distance", []); hr = s.get("heartrate", [])
         v = s.get("velocity_smooth", [])
         alt = s.get("altitude", []); temp = s.get("temp", [])
         ll = s.get("latlng", [])
+        # Fallback-Zeitachse aus Sample-Index, falls der Stream keine Zeit liefert
+        if not t:
+            n0 = max(len(hr), len(v), len(alt))
+            if n0:
+                t = list(range(n0))
         # auf ~200 Punkte ausdünnen (feinere Kurven)
         n = len(t); step = max(1, n // 200)
         idx = list(range(0, n, step))
@@ -1174,6 +1195,28 @@ def auto_plan_ep():
                     "pending": get_setting("auto_plan_pending")})
 
 
+@app.route("/api/auto-plan/undo", methods=["POST"])
+def auto_plan_undo():
+    """Macht die zuletzt automatisch generierten Einheiten rückgängig (Transparenz-Undo)."""
+    pend = get_setting("auto_plan_pending") or {}
+    ids = pend.get("created_ids") or []
+    removed = 0
+    for wid in ids:
+        try:
+            delete_planned(wid); removed += 1
+        except Exception:
+            pass
+    set_setting("auto_plan_pending", None)
+    return jsonify({"ok": True, "removed": removed})
+
+
+@app.route("/api/auto-plan/dismiss", methods=["POST"])
+def auto_plan_dismiss():
+    """Blendet den Auto-Plan-Hinweis aus (behält die generierten Einheiten)."""
+    set_setting("auto_plan_pending", None)
+    return jsonify({"ok": True})
+
+
 def _oauth_result_page(title, msg, ok=True):
     """Kleine Rückkehr-Seite nach dem Strava-OAuth-Redirect (mit Auto-Zurück)."""
     color = "#34d27b" if ok else "#ff5d5d"
@@ -1454,6 +1497,8 @@ def generate_week_apply():
     for pr in data.get("proposals", []):
         s = dict(pr.get("suggestion") or {})
         s["date"] = pr.get("date"); s["auto"] = 1; s["event_type"] = "training"
+        if pr.get("reason"):
+            s["plan_reason"] = pr["reason"]
         if s.get("date"):
             add_planned(s); n += 1
     return jsonify({"ok": True, "added": n})

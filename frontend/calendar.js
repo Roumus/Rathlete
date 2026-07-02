@@ -1,5 +1,22 @@
 let calState = { d:new Date() };
 const DOW = ["Mo","Di","Mi","Do","Fr","Sa","So"];
+
+// ── Glossar: Fachbegriffe erklären (ⓘ im Kalender/Drawer) ──
+const GLOSS = {
+  acwr:["ACWR (Acute:Chronic Workload Ratio)","Verhältnis aus akuter (letzte 7 Tage) zu chronischer (letzte 28 Tage) Trainingslast. 0,8–1,3 = ausgewogen, >1,5 = Lastspitze mit erhöhtem Verletzungsrisiko. Steuert, ob harte Einheiten abgeschwächt werden."],
+  tsb:["TSB (Form / Training Stress Balance)","CTL − ATL. Positiv = frisch/erholt, negativ = ermüdet. Stark negativ (< −25) → harte Reize werden verschoben. Für Rennen strebt man leicht positiv an."],
+  ctl:["CTL (Fitness)","Chronische Trainingslast – dein langfristiges Fitness-Niveau (exponentiell gewichteter 42-Tage-Schnitt der Tageslast). Steigt langsam, sinkt langsam."],
+  atl:["ATL (Ermüdung)","Akute Trainingslast – kurzfristige Ermüdung (7-Tage-Schnitt). Steigt und fällt schnell."],
+  decoupling:["HF-Decoupling","Wie stark die Herzfrequenz relativ zur Pace in der 2. Hälfte nach oben abweicht. Niedrig (unter 5 %) = gute aerobe Basis; hoch = Ermüdung/fehlende Grundlage. Bei Tempowechsel/Steigungen nur eingeschränkt aussagekräftig."],
+  pace_decay:["Pace-Zerfall","Wie stark das Tempo von der 1. zur 2. Hälfte nachlässt. Klein = gleichmäßig gehalten; groß = eingebrochen (bewusst bei Progressionsläufen)."],
+  hrr60:["HF-Erholung (hrr60)","Um wie viele Schläge die HF 60 s nach Belastungsende fällt. Höher = bessere Erholungsfähigkeit des Herz-Kreislauf-Systems."],
+  phase:["Trainingsphase","Aktueller Block der Periodisierung (Base/Build/Peak/Taper). Bestimmt Fokus und Umfang der Vorschläge."],
+  focus:["Fokus/Reiz","Trainingsziel der Einheit (z. B. Schwelle, VO2max, Compromised Running, Grundlage). Wird nach Phase und deinen Schwächen gewichtet."],
+  planned:["Warum diese Einheit?","Die Begründung des Planers – abgeleitet aus Phase, Readiness, Form (TSB), ACWR, Hart-Locker-Abstand, Verletzungen und Verfügbarkeit."],
+};
+function gloss(term){ const g=GLOSS[term]; if(!g) return; showModal(`<h3>${g[0]}</h3><p style="font-size:.9rem;line-height:1.5;color:var(--muted)">${g[1]}</p><div class="btnrow"><button class="btn btn-ghost" onclick="closeModal()">Verstanden</button></div>`); }
+function infoDot(term){ return `<button class="infoi" onclick="event.stopPropagation();gloss('${term}')" title="Erklärung">ⓘ</button>`; }
+
 function calMove(n){ calState.d.setMonth(calState.d.getMonth()+n); renderCalendar(); }
 function calToday(){ calState.d=new Date(); renderCalendar(); }
 async function renderCalendar(){
@@ -29,8 +46,8 @@ async function renderCalendar(){
   let load={}; try{ load=await get("/api/calendar-load?start="+s0); }catch(e){}
   const wk=load.weeks||[]; const maxL=Math.max(1,...wk.map(w=>Math.max(w.ist||0,w.plan||0)));
   const acEl=document.getElementById("calAcwr");
-  if(acEl){ const a=load.acwr; if(a==null){ acEl.textContent=""; acEl.className="cal-acwr"; }
-    else { acEl.textContent="ACWR "+a; acEl.className="cal-acwr "+(a>1.5?"hi":(a>1.3?"warn":(a>=0.8?"ok":""))); } }
+  if(acEl){ const a=load.acwr; if(a==null){ acEl.innerHTML=""; acEl.className="cal-acwr"; }
+    else { acEl.innerHTML="ACWR "+a+" "+infoDot('acwr'); acEl.className="cal-acwr "+(a>1.5?"hi":(a>1.3?"warn":(a>=0.8?"ok":""))); } }
   let _html="";
   cells.forEach((dt,idx)=>{
     const ds=iso(dt);
@@ -54,7 +71,27 @@ async function renderCalendar(){
     }
   });
   document.getElementById("calGrid").innerHTML=_html;
+  renderAutoPlanBanner();
 }
+async function renderAutoPlanBanner(){
+  const el=document.getElementById("autoPlanBanner"); if(!el) return;
+  let d={}; try{ d=await get("/api/auto-plan"); }catch(e){ el.innerHTML=""; return; }
+  const p=d.pending;
+  if(!p || (!p.generated && !p.realign)){ el.innerHTML=""; return; }
+  const bits=[];
+  if(p.generated) bits.push(`<b>${p.generated}</b> Einheit(en) geplant`);
+  if(p.deload) bits.push(`<b>Deload-Woche</b>`);
+  if(p.realign) bits.push(`<b>${p.realign}</b> Anpassungsvorschlag/-vorschläge`);
+  el.innerHTML=`<div class="autoplan-banner">
+    <span class="apb-txt">🪄 Woche automatisch aktualisiert: ${bits.join(" · ")}. ${infoDot('planned')}</span>
+    <span class="apb-actions">
+      ${p.realign?`<button class="btn btn-ghost" style="font-size:.78rem;padding:5px 10px" onclick="realignDialog()">♻ Anpassungen prüfen</button>`:""}
+      ${(p.created_ids&&p.created_ids.length)?`<button class="btn btn-ghost" style="font-size:.78rem;padding:5px 10px" onclick="autoPlanUndo()">↩ Zurücknehmen</button>`:""}
+      <button class="btn btn-primary" style="font-size:.78rem;padding:5px 10px" onclick="autoPlanDismiss()">✓ Verstanden</button>
+    </span></div>`;
+}
+async function autoPlanUndo(){ const r=await postJSON("/api/auto-plan/undo","POST",{}); toast(`${r.removed||0} generierte Einheit(en) entfernt`); renderCalendar(); }
+async function autoPlanDismiss(){ await postJSON("/api/auto-plan/dismiss","POST",{}); const el=document.getElementById("autoPlanBanner"); if(el) el.innerHTML=""; }
 async function openDay(ds){
   const evs=await get(`/api/calendar?start=${ds}&end=${ds}`);
   window._dayEvs=evs;
@@ -119,6 +156,7 @@ async function generateWeekDialog(){
   const head=`<div style="font-size:.78rem;color:var(--muted2);margin-bottom:8px">
     Woche ${r.week_idx||"?"} · Zyklus ${r.cycle_pos||"?"}/${r.cycle_len||"?"} · <b>${vol}</b> · Easy ~${r.easy_min??"?"}min / Long ~${r.long_min??"?"}min<br>
     Phase: ${r.phase||"–"} · ACWR ${r.acwr??"–"}${r.aerobic_weak?" · aerobe Basis schwach → mehr Z2":""}<br>
+    ${r.race_mode?`<b style="color:${r.race_mode==='taper'?'#ffc454':'#34d27b'}">${r.race_mode==='taper'?'🏁 Taper':'🌱 Erholung nach Wettkampf'}</b>${r.race?` — ${r.race.title} (${r.race.days>=0?'in '+r.race.days+' Tagen':Math.abs(r.race.days)+' Tage her'})`:''}<br>`:''}
     Fokus-Reize: ${(r.focuses||[]).join(", ")||"—"} · max. harte Tage ${r.max_hard}</div>`;
   if(!_genProps.length){ document.getElementById("gw_body").innerHTML=head+`<p style="color:var(--muted)">Keine freien Tage zu füllen (alles belegt/blockiert).</p><div class="btnrow"><button class="btn btn-ghost" onclick="closeModal()">OK</button></div>`; return; }
   const rows=_genProps.map((it,i)=>{ const w=it.suggestion; const dl=new Date(it.date).toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit"});
@@ -292,7 +330,8 @@ async function openWorkout(id){
     </div>
     <div class="dw-sec"><h4>Ziel &amp; Nutzen</h4><div class="dw-card">
       <strong>${_esc(info.purpose)}</strong><br>${_esc(info.benefit)}
-      ${info.watch?`<div style="margin-top:8px;color:var(--muted)">⚠ ${_esc(info.watch)}</div>`:""}</div></div>`;
+      ${info.watch?`<div style="margin-top:8px;color:var(--muted)">⚠ ${_esc(info.watch)}</div>`:""}</div></div>
+    ${w.plan_reason?`<div class="dw-sec"><h4>Warum diese Einheit? ${infoDot('planned')}</h4><div class="dw-card dw-why">${_esc(w.plan_reason)}</div></div>`:""}`;
   // Ablauf: Lese-Blöcke (Standard) + Editor auf Knopfdruck; Beschreibung nur ohne Struktur
   _dwSteps=(info.segments||[]).map(s=>({rounds:s.rounds,rest:s.rest,note:s.note||"",items:(s.items||[]).map(i=>i.text)}));
   const _editor=`<div id="dwSegEdit" style="display:none;margin-top:8px">
@@ -326,8 +365,8 @@ async function openWorkout(id){
       ${a.avg_hr?row("Ø HF", a.avg_hr+" bpm", ""):""}
       ${a.elevation_m!=null?row("Höhenmeter", a.elevation_m+" m", ""):""}
       ${a.avg_temp_c!=null?row("Temperatur", a.avg_temp_c+"°C", ""):""}
-      ${a.decoupling_pct!=null?row("HF-Decoupling", a.decoupling_pct+"%", ""):""}
-      ${a.pace_decay_pct!=null?row("Pace-Zerfall", a.pace_decay_pct+"%", ""):""}
+      ${a.decoupling_pct!=null?row("HF-Decoupling "+infoDot('decoupling'), a.decoupling_pct+"%", ""):""}
+      ${a.pace_decay_pct!=null?row("Pace-Zerfall "+infoDot('pace_decay'), a.pace_decay_pct+"%", ""):""}
     </div>
     <div class="btnrow"><button class="btn btn-ghost" onclick="openActivity(window._dwActivity)">⌕ Tiefen-Diagnose</button></div></div>`;
   }

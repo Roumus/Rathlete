@@ -120,9 +120,12 @@ async function openActivity(act){
     h+=`<div class="dw-sec"><h4>Limiter-Hypothesen</h4>`+d.hypotheses.map(x=>`<div class="dw-card" style="margin-bottom:6px"><span style="color:${col[x.confidence]};font-weight:600">${esc(x.label)}</span> <span style="font-size:.72rem;color:var(--muted)">(${x.confidence})</span><br><span style="font-size:.82rem;color:var(--muted)">${esc(x.evidence)}</span></div>`).join("")+`</div>`; }
   if(d&&d.questions&&d.questions.length) h+=`<div class="dw-sec"><h4>Gegenfragen</h4><ul class="flags">${d.questions.map(q=>`<li>${esc(q)}</li>`).join("")}</ul></div>`;
   h+=`<div class="dw-sec"><h4>Strecke (GPS)</h4><div id="dwMap" style="height:230px;border-radius:12px;overflow:hidden;display:none"></div><div id="dwMapNote" style="font-size:.76rem;color:var(--muted2)"></div></div>`;
-  h+=`<div class="dw-sec"><h4>Verlauf — HF · Pace · Höhe</h4><div id="dwEnvStat" style="font-size:.8rem;color:var(--muted);margin-bottom:4px"></div>
-    <canvas id="dwOv" style="max-height:250px"></canvas>
-    <div style="font-size:.72rem;color:var(--muted2);margin-top:4px">Tipp: in der Legende Kurven ein-/ausblenden.</div>
+  h+=`<div class="dw-sec"><h4>HF-Verlauf <span style="font-weight:400;color:var(--muted2);font-size:.8rem">— Linie nach HF-Zone eingefärbt</span></h4>
+    <div id="dwEnvStat" style="font-size:.8rem;color:var(--muted);margin-bottom:4px"></div>
+    <div id="dwOvToggles" class="ov-toggles"></div>
+    <canvas id="dwOv" style="max-height:260px"></canvas>
+    <div id="dwZoneLegend" class="ov-legend"></div>
+    <div style="font-size:.72rem;color:var(--muted2);margin-top:4px">Tipp: über die Buttons oben Pace/Höhe dazuschalten.</div>
     <div id="dwStreamNote" style="font-size:.76rem;color:var(--muted2);margin-top:6px"></div></div>`;
   h+=`<div class="dw-sec"><h4>Zeit in HF-Zonen</h4><canvas id="dwZones" style="max-height:150px"></canvas><div id="dwZonesNote" style="font-size:.76rem;color:var(--muted2)"></div></div>`;
   h+=`<div class="dw-sec"><h4>km-Splits</h4><canvas id="dwSplits" style="max-height:160px"></canvas><div id="dwSplitsNote" style="font-size:.76rem;color:var(--muted2)"></div></div>`;
@@ -166,25 +169,56 @@ async function openActivity(act){
       const env=[]; if(s.elev_gain!=null) env.push(`⛰ ${s.elev_gain} hm`); if(s.avg_temp!=null) env.push(`🌡 ${s.avg_temp}°C`);
       const es=document.getElementById("dwEnvStat"); if(es) es.textContent=env.join("  ·  ");
       const hasAlt=s.alt && s.alt.some(x=>x!=null);
+      const hasPace=s.pace && s.pace.some(x=>x!=null);
+      const hasHr=s.hr && s.hr.some(x=>x!=null);
+      // Zeitachse absichern (falls der Stream keine Zeit liefert → Sample-Index als Minuten-Ersatz)
+      const labels=(s.t && s.t.length)?s.t:(s.hr||s.pace||s.alt||[]).map((_,i)=>i);
+      // HF-Zonen laden (für Einfärbung + Legende)
+      let ZB=null; try{ const stg=await get("/api/settings"); ZB=stg&&stg.hr_zones; }catch(e){}
+      const ZCOL=["#3aa3ff","#34d27b","#ffd24a","#ff8c42","#ff5d5d"];
+      const hrZone=v=>{ if(v==null||!ZB||!ZB.length) return 0;
+        for(let i=0;i<ZB.length;i++){ const lo=ZB[i][0],hi=ZB[i][1]; if(v>=lo && (hi==null||v<=hi)) return i; }
+        return v<ZB[0][0]?0:ZB.length-1; };
+      // Toggles + Legende ZUERST rendern (erscheinen auch, falls das Chart scheitert)
+      const tg=document.getElementById("dwOvToggles");
+      if(tg) tg.innerHTML=`${hasHr?`<button id="ovb_hf" class="ovbtn on" onclick="ovToggle('hf')">HF</button>`:""}${hasPace?`<button id="ovb_pace" class="ovbtn" onclick="ovToggle('pace')">Pace</button>`:""}${hasAlt?`<button id="ovb_elev" class="ovbtn" onclick="ovToggle('elev')">Höhe</button>`:""}`;
+      const lg=document.getElementById("dwZoneLegend");
+      if(lg) lg.innerHTML=hasHr?ZCOL.map((c,i)=>`<span class="zlg"><span class="zdot" style="background:${c}"></span>Z${i+1}</span>`).join(""):"";
+      const note=document.getElementById("dwStreamNote");
       const hrR=_rng(s.hr,5), paceR=_rng(s.pace,8), elevR=_rng(s.alt,3);
-      const ds=[
-        {label:"HF",data:s.hr,borderColor:"#ff5c5c",borderWidth:1.5,pointRadius:0,yAxisID:"yhr",tension:.2,spanGaps:true},
-        {label:"Pace",data:s.pace,borderColor:"#34d27b",borderWidth:1.5,pointRadius:0,yAxisID:"ypace",tension:.2,spanGaps:true},
-      ];
-      if(hasAlt) ds.push({label:"Höhe",data:s.alt,borderColor:"#7aa2ff",backgroundColor:"rgba(122,162,255,.12)",borderWidth:1,pointRadius:0,yAxisID:"yelev",fill:true,tension:.3,spanGaps:true});
-      if(charts.dwov) charts.dwov.destroy();
-      charts.dwov=new Chart(document.getElementById("dwOv"),{data:{labels:s.t,datasets:ds},
-        options:{interaction:{mode:"index",intersect:false},plugins:{legend:{labels:{boxWidth:12,usePointStyle:true}},
-          tooltip:{callbacks:{label:c=>{const v=c.parsed.y; if(c.dataset.label==="Pace")return "Pace "+_mmss(v)+"/km"; if(c.dataset.label==="HF")return "HF "+Math.round(v)+" bpm"; return "Höhe "+Math.round(v)+" m";}}}},
-          scales:{
-            yhr:{position:"left",min:hrR.min,max:hrR.max,title:{display:true,text:"HF (bpm)"}},
-            ypace:{position:"right",reverse:true,min:paceR.min,max:paceR.max,grid:{display:false},title:{display:true,text:"Pace (min/km)"},ticks:{callback:v=>_mmss(v)}},
-            yelev:{display:false,min:elevR.min,max:(elevR.max!=null?elevR.max+((elevR.max-elevR.min)||10)*1.6:undefined)},
-            x:{title:{display:true,text:"min"},ticks:{maxTicksLimit:10}}}}});
+      const ds=[];
+      if(hasHr) ds.push({label:"HF",data:s.hr,borderColor:"#ff5c5c",borderWidth:2,pointRadius:0,yAxisID:"yhr",tension:.2,spanGaps:true,
+         segment:{borderColor:ctx=>ZCOL[hrZone(ctx.p1.parsed.y)]||"#ff5c5c"}});
+      if(hasPace) ds.push({label:"Pace",data:s.pace,borderColor:"#34d27b",borderWidth:1.5,pointRadius:0,yAxisID:"ypace",tension:.2,spanGaps:true,hidden:hasHr});
+      if(hasAlt) ds.push({label:"Höhe",data:s.alt,borderColor:"#7aa2ff",backgroundColor:"rgba(122,162,255,.12)",borderWidth:1,pointRadius:0,yAxisID:"yelev",fill:true,tension:.3,spanGaps:true,hidden:true});
+      if(!ds.length){ if(note) note.textContent="Kein HF-/Pace-Stream in dieser Einheit gefunden."; }
+      else {
+        try{
+          if(charts.dwov) charts.dwov.destroy();
+          charts.dwov=new Chart(document.getElementById("dwOv"),{type:"line",data:{labels,datasets:ds},
+            options:{interaction:{mode:"index",intersect:false},plugins:{legend:{display:false},
+              tooltip:{callbacks:{label:c=>{const v=c.parsed.y; if(c.dataset.label==="Pace")return "Pace "+_mmss(v)+"/km"; if(c.dataset.label==="HF")return "HF "+Math.round(v)+" bpm · Z"+(hrZone(v)+1); return "Höhe "+Math.round(v)+" m";}}}},
+              scales:{
+                yhr:{display:hasHr,position:"left",min:hrR.min,max:hrR.max,title:{display:true,text:"HF (bpm)"}},
+                ypace:{display:hasPace,position:"right",reverse:true,min:paceR.min,max:paceR.max,grid:{display:false},title:{display:true,text:"Pace (min/km)"},ticks:{callback:v=>_mmss(v)}},
+                yelev:{display:false,min:elevR.min,max:(elevR.max!=null?elevR.max+((elevR.max-elevR.min)||10)*1.6:undefined)},
+                x:{title:{display:true,text:(s.t&&s.t.length)?"min":"Verlauf"},ticks:{maxTicksLimit:10}}}}});
+          if(note) note.textContent="";
+        }catch(err){ if(note) note.textContent="Diagramm konnte nicht gezeichnet werden: "+(err&&err.message||err); }
+      }
     } else {
       const n=document.getElementById("dwStreamNote"); if(n) n.textContent="Keine Stream-Daten (reine Garmin-Einheit / kein Strava-Match).";
     }
   }catch(e){}
+}
+
+// Overlay-Datenreihen im HF-Verlauf zu-/abschalten
+function ovToggle(key){
+  const ch=charts.dwov; if(!ch) return;
+  const idx={hf:0,pace:1,elev:2}[key]; if(idx==null) return;
+  const vis=ch.isDatasetVisible(idx);
+  ch.setDatasetVisibility(idx,!vis); ch.update();
+  const b=document.getElementById("ovb_"+key); if(b) b.classList.toggle("on",!vis);
 }
 
 // ── Erkenntnisse ──
